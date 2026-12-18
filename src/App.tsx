@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import Layout from './components/Layout';
+import RouteSeo from './components/RouteSeo';
 import { FullScreenLoader } from './components/Spinner';
 
 const WelcomePage = lazy(() => import('./pages/WelcomePage'));
@@ -72,7 +73,9 @@ function NotFound() {
 
 function AppRoutes() {
   return (
-    <Routes>
+    <>
+      <RouteSeo />
+      <Routes>
       <Route path="/" element={<LandingGate><WelcomePage /></LandingGate>} />
       <Route path="/login" element={<LandingGate><LoginPage /></LandingGate>} />
       <Route path="/verify" element={<LandingGate><VerifyCodePage /></LandingGate>} />
@@ -105,6 +108,7 @@ function AppRoutes() {
 
       <Route path="*" element={<NotFound />} />
     </Routes>
+    </>
   );
 }
 

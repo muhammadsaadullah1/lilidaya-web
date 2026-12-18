@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpen, Camera, Compass, Heart, Lock, Mic, Sparkles, Clock3, Flower2 } from 'lucide-react';
+import { FAQ_ITEMS } from '../seo';
 
 const PETALS = [
   { top: '10%', left: '8%', size: 22, delay: '0s' },
@@ -82,8 +83,8 @@ export default function WelcomePage() {
             deserves a <span className="text-sakura">page</span> 🌸
           </h1>
           <p className="mx-auto mt-6 max-w-xl animate-fadeUp text-balance text-[15px] leading-relaxed text-muted sm:text-lg" style={{ animationDelay: '0.1s' }}>
-            Write your diary, capture photos and voice notes, grow your mood garden, and relive your
-            memories beautifully — all in one calm place.
+            lilidaya is a private journal app — write your diary, capture photos and voice notes,
+            grow your mood garden, and relive your memories beautifully, all in one calm place.
           </p>
           <div className="mt-10 flex animate-fadeUp flex-col items-center justify-center gap-3 sm:flex-row" style={{ animationDelay: '0.2s' }}>
             <Link to="/login" className="btn-primary w-full sm:w-auto">
@@ -184,6 +185,30 @@ export default function WelcomePage() {
             <span className="flex items-center gap-2">
               <Camera size={15} className="text-lavender" /> Photos, video & voice
             </span>
+          </div>
+        </section>
+
+        {/* FAQ */}
+        <section className="mx-auto mt-20 max-w-3xl">
+          <div className="mb-8 text-center">
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-sakura">Questions</p>
+            <h2 className="mt-3 font-serif text-3xl italic text-cream sm:text-4xl">
+              Your journal app, answered
+            </h2>
+          </div>
+          <div className="space-y-3">
+            {FAQ_ITEMS.map((item) => (
+              <details
+                key={item.q}
+                className="group card px-5 py-4 transition open:border-white/[0.12]"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-cream [&::-webkit-details-marker]:hidden">
+                  {item.q}
+                  <span className="text-lg leading-none text-sakura transition group-open:rotate-45">+</span>
+                </summary>
+                <p className="mt-3 text-sm leading-relaxed text-muted">{item.a}</p>
+              </details>
+            ))}
           </div>
         </section>
 

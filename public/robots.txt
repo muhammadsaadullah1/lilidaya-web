@@ -1,0 +1,19 @@
+User-agent: *
+Allow: /
+
+Disallow: /admin
+Disallow: /home
+Disallow: /entries
+Disallow: /write
+Disallow: /memory/
+Disallow: /memories
+Disallow: /capsules
+Disallow: /discover
+Disallow: /friends
+Disallow: /profile
+Disallow: /settings
+Disallow: /notifications
+Disallow: /upgrade
+Disallow: /verify
+
+Sitemap: https://lilidaya.com/sitemap.xml
