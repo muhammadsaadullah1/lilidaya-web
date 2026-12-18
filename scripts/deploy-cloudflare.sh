@@ -9,6 +9,7 @@ if [ -f .env ]; then
 fi
 
 npm run build
+cp scripts/_redirects dist/_redirects
 npx wrangler pages deploy dist \
   --project-name="${CLOUDFLARE_PAGES_PROJECT:-lilidayaweb}" \
   --branch main \

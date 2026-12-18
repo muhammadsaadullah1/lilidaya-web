@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "deploy:cloudflare": "./scripts/deploy-cloudflare.sh"
+    "deploy:cloudflare": "./scripts/deploy-cloudflare.sh",
+    "deploy:worker": "./scripts/deploy-worker.sh"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

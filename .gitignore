@@ -6,3 +6,4 @@ dev-server.log
 .env
 .env.*
 .dev.vars
+.wrangler*
