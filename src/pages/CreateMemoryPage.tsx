@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   CalendarDays,
@@ -10,6 +10,7 @@ import {
   Loader2,
   MapPin,
   Mic,
+  Search,
   Square,
   Trash2,
   UserRound,
@@ -20,9 +21,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { db, uploadFile } from '../lib/supabase';
-import { MEMORY_TYPES, MOODS, type MemoryType, type Mood, type Person, type Tag } from '../types';
+import { MEMORY_TYPES, MOODS, type FriendInfo, type MemoryType, type Mood, type Tag } from '../types';
 import { iconFor } from '../components/icons';
-import { cn, formatEntryDate, localDateStr } from '../lib/utils';
+import { avatarLetter, cn, formatEntryDate, localDateStr } from '../lib/utils';
 import { useToast } from '../context/ToastContext';
 
 type AttachmentKind = 'image' | 'video' | 'voice';
@@ -55,9 +56,10 @@ export default function CreateMemoryPage() {
   const [allTags, setAllTags] = useState<Tag[]>([]);
   const [selectedTags, setSelectedTags] = useState<Tag[]>([]);
   const [newTagInput, setNewTagInput] = useState('');
-  const [allPeople, setAllPeople] = useState<Person[]>([]);
-  const [selectedPeople, setSelectedPeople] = useState<Person[]>([]);
-  const [newPersonInput, setNewPersonInput] = useState('');
+  const [friends, setFriends] = useState<FriendInfo[]>([]);
+  const [selectedPeople, setSelectedPeople] = useState<{ id: string; name: string }[]>([]);
+  const [friendQuery, setFriendQuery] = useState('');
+  const [friendFocus, setFriendFocus] = useState(false);
 
   const [location, setLocation] = useState<{ lat: number; lng: number; name?: string } | null>(null);
   const [locating, setLocating] = useState(false);
@@ -89,10 +91,10 @@ export default function CreateMemoryPage() {
 
   useEffect(() => {
     if (!user) return;
-    Promise.all([db.getTags(user.id), db.getPeople(user.id)])
-      .then(([t, p]) => {
+    Promise.all([db.getTags(user.id), db.getFriends()])
+      .then(([t, f]) => {
         setAllTags((t.data || []) as Tag[]);
-        setAllPeople((p.data || []) as Person[]);
+        setFriends((f.data || []) as FriendInfo[]);
       })
       .catch(() => {});
   }, [user]);
@@ -137,10 +139,29 @@ export default function CreateMemoryPage() {
   const toggleTag = (tag: Tag) =>
     setSelectedTags((prev) => (prev.some((t) => t.id === tag.id) ? prev.filter((t) => t.id !== tag.id) : [...prev, tag]));
 
-  const togglePerson = (p: Person) =>
+  const addFriendPerson = (f: FriendInfo) => {
+    const name = f.name?.trim() || f.email || 'Friend';
     setSelectedPeople((prev) =>
-      prev.some((x) => x.id === p.id) ? prev.filter((x) => x.id !== p.id) : [...prev, p],
+      prev.some((x) => x.id === f.friend_id)
+        ? prev.filter((x) => x.id !== f.friend_id)
+        : [...prev, { id: f.friend_id, name }],
     );
+    setFriendQuery('');
+    setFriendFocus(false);
+  };
+
+  const removePerson = (id: string) => setSelectedPeople((prev) => prev.filter((x) => x.id !== id));
+
+  const friendMatches = useMemo(() => {
+    const q = friendQuery.trim().toLowerCase();
+    return friends.filter((f) => {
+      if (selectedPeople.some((p) => p.id === f.friend_id)) return false;
+      if (!q) return true;
+      const name = (f.name || '').toLowerCase();
+      const email = (f.email || '').toLowerCase();
+      return name.includes(q) || email.includes(q);
+    });
+  }, [friends, friendQuery, selectedPeople]);
 
   const addTag = async () => {
     const name = newTagInput.trim();
@@ -151,18 +172,6 @@ export default function CreateMemoryPage() {
       setAllTags((prev) => [...prev, tag]);
       setSelectedTags((prev) => [...prev, tag]);
       setNewTagInput('');
-    }
-  };
-
-  const addPerson = async () => {
-    const name = newPersonInput.trim();
-    if (!user || !name) return;
-    const { data } = await db.createPerson(user.id, name);
-    if (data) {
-      const person = data as Person;
-      setAllPeople((prev) => [...prev, person]);
-      setSelectedPeople((prev) => [...prev, person]);
-      setNewPersonInput('');
     }
   };
 
@@ -329,6 +338,24 @@ export default function CreateMemoryPage() {
 
   const canSave = title.trim().length > 0 && (content.trim().length > 0 || attachments.length > 0);
 
+  const mediaOptions = [
+    { icon: ImageIcon, label: 'Photo', action: () => imageInputRef.current?.click(), active: false },
+    { icon: Camera, label: 'Camera', action: () => cameraInputRef.current?.click(), active: false },
+    { icon: Video, label: 'Video', action: () => videoInputRef.current?.click(), active: false },
+    {
+      icon: MapPin,
+      label: locating ? 'Locating…' : location ? 'Located' : 'Location',
+      action: addLocation,
+      active: !!location || locating,
+    },
+    {
+      icon: recording ? Square : Mic,
+      label: recording ? 'Stop' : 'Voice',
+      action: recording ? stopRecording : startRecording,
+      active: recording,
+    },
+  ];
+
   return (
     <div className="mx-auto max-w-3xl animate-fadeUp">
       {/* Header */}
@@ -470,47 +497,88 @@ export default function CreateMemoryPage() {
         </div>
       </div>
 
-      {/* People */}
+      {/* People — tag existing friends via search */}
       <div className="mb-4">
         <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-muted">
           <UserRound size={12} /> People
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {allPeople.map((p) => {
-            const selected = selectedPeople.some((x) => x.id === p.id);
-            return (
+
+        {selectedPeople.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-2">
+            {selectedPeople.map((p) => (
               <button
                 key={p.id}
-                onClick={() => togglePerson(p)}
-                className={cn(
-                  'chip',
-                  selected && 'border-lavender/60 bg-lavender/15 text-lavender',
-                )}
+                onClick={() => removePerson(p.id)}
+                className="chip border-lavender/60 bg-lavender/15 text-lavender"
+                title="Remove person"
               >
                 <UserRound size={11} />
                 {p.name}
+                <X size={11} />
               </button>
-            );
-          })}
-          <div className="flex items-center rounded-full border border-ink-border bg-ink-input px-3">
-            <input
-              value={newPersonInput}
-              onChange={(e) => setNewPersonInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  addPerson();
-                }
-              }}
-              placeholder="+ Add person"
-              className="h-8 w-24 bg-transparent text-xs text-cream outline-none placeholder:text-faint"
-            />
-            {newPersonInput.trim() && (
-              <button onClick={addPerson} className="ml-1 text-lavender" aria-label="Add person">
-                <Plus size={13} />
-              </button>
-            )}
+            ))}
           </div>
+        )}
+
+        <div className="relative">
+          <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
+          <input
+            value={friendQuery}
+            onChange={(e) => setFriendQuery(e.target.value)}
+            onFocus={() => setFriendFocus(true)}
+            onBlur={() => window.setTimeout(() => setFriendFocus(false), 150)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && friendMatches[0]) {
+                e.preventDefault();
+                addFriendPerson(friendMatches[0]);
+              }
+            }}
+            placeholder={
+              friends.length > 0
+                ? 'Type a friend’s name or username…'
+                : 'No friends yet — add friends to tag them'
+            }
+            className="input h-10 rounded-2xl pl-9 text-sm"
+            autoComplete="off"
+          />
+          {(friendFocus || friendQuery.trim().length > 0) && (
+            <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-20 max-h-64 overflow-y-auto rounded-2xl border border-ink-border bg-ink-card p-1.5 shadow-card">
+              {friends.length === 0 ? (
+                <p className="px-3 py-2.5 text-xs leading-relaxed text-muted">
+                  You haven't added any friends yet.{' '}
+                  <Link to="/friends" className="font-semibold text-sakura hover:underline">
+                    Add friends
+                  </Link>{' '}
+                  to tag them in your memories.
+                </p>
+              ) : friendMatches.length === 0 ? (
+                <p className="px-3 py-2.5 text-xs text-muted">
+                  No friends match “{friendQuery.trim()}”.
+                </p>
+              ) : (
+                friendMatches.slice(0, 8).map((f) => (
+                  <button
+                    key={f.friend_id}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => addFriendPerson(f)}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-white/[0.05]"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-lavender/15 text-xs font-bold text-lavender">
+                      {avatarLetter(f.name, f.email)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-semibold text-cream">
+                        {f.name || 'Friend'}
+                      </span>
+                      {f.email && <span className="block truncate text-[10px] text-faint">{f.email}</span>}
+                    </span>
+                    <Plus size={14} className="shrink-0 text-sakura" />
+                  </button>
+                ))
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -535,6 +603,62 @@ export default function CreateMemoryPage() {
         rows={8}
         className="textarea min-h-[200px]"
       />
+
+      {/* Add media / place / voice — inline in the form */}
+      <div className="card mt-4 p-4">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-faint">Add to this memory</p>
+        <div className="grid grid-cols-5 gap-2">
+          {mediaOptions.map((b) => {
+            const Icon = b.icon;
+            return (
+              <button
+                key={b.label}
+                type="button"
+                onClick={b.action}
+                className={cn(
+                  'flex flex-col items-center gap-1.5 rounded-2xl border px-1 py-3 transition active:scale-[0.98]',
+                  b.active
+                    ? 'border-[#E88899]/40 bg-[#E88899]/10'
+                    : 'border-ink-border bg-ink-input/50 hover:border-white/15 hover:bg-ink-input',
+                )}
+              >
+                <span
+                  className={cn(
+                    'flex h-9 w-9 items-center justify-center rounded-xl',
+                    b.active ? 'bg-[#E88899]/15 text-[#E88899]' : 'bg-ink-input text-muted',
+                  )}
+                >
+                  <Icon size={17} />
+                </span>
+                <span
+                  className={cn(
+                    'w-full truncate text-center text-[10px] font-medium',
+                    b.active ? 'text-[#E88899]' : 'text-faint',
+                  )}
+                >
+                  {b.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {recording && (
+          <div className="mt-3 flex items-center gap-3 rounded-2xl border border-[#E88899]/30 bg-[#E88899]/10 px-4 py-3">
+            <span className="h-2.5 w-2.5 animate-pulseSoft rounded-full bg-[#E88899]" />
+            <p className="flex-1 text-sm font-semibold text-[#E88899]">
+              Recording {Math.floor(recElapsed / 60)}:{String(recElapsed % 60).padStart(2, '0')}
+            </p>
+            <button
+              onClick={stopRecording}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E88899] text-white"
+              aria-label="Stop recording"
+            >
+              <Square size={12} />
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Time capsule */}
       <div className="card mt-4 flex items-center gap-3.5 p-4">
@@ -576,77 +700,6 @@ export default function CreateMemoryPage() {
           />
         </div>
       )}
-
-      {/* Recording bar */}
-      {recording && (
-        <div className="mt-4 flex items-center gap-3 rounded-2xl border border-[#E88899]/30 bg-[#E88899]/10 px-4 py-3">
-          <span className="h-2.5 w-2.5 animate-pulseSoft rounded-full bg-[#E88899]" />
-          <p className="flex-1 text-sm font-semibold text-[#E88899]">
-            Recording {Math.floor(recElapsed / 60)}:{String(recElapsed % 60).padStart(2, '0')}
-          </p>
-          <button
-            onClick={stopRecording}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E88899] text-white"
-            aria-label="Stop recording"
-          >
-            <Square size={12} />
-          </button>
-        </div>
-      )}
-
-      {/* Toolbar */}
-      <div className="card mt-5 grid grid-cols-5 gap-1 p-2">
-        {[
-          {
-            icon: ImageIcon,
-            label: 'Photo',
-            action: () => imageInputRef.current?.click(),
-          },
-          {
-            icon: Camera,
-            label: 'Camera',
-            action: () => cameraInputRef.current?.click(),
-          },
-          {
-            icon: Video,
-            label: 'Video',
-            action: () => videoInputRef.current?.click(),
-          },
-          {
-            icon: MapPin,
-            label: locating ? 'Locating…' : location ? 'Located' : 'Location',
-            action: addLocation,
-            active: !!location,
-          },
-          {
-            icon: recording ? Square : Mic,
-            label: recording ? 'Stop' : 'Voice',
-            action: recording ? stopRecording : startRecording,
-            active: recording,
-          },
-        ].map((b) => {
-          const Icon = b.icon;
-          return (
-            <button
-              key={b.label}
-              onClick={b.action}
-              className="flex flex-col items-center gap-1 rounded-2xl py-2.5 transition hover:bg-white/[0.04]"
-            >
-              <span
-                className={cn(
-                  'flex h-10 w-10 items-center justify-center rounded-xl',
-                  b.active ? 'bg-[#E88899]/15 text-[#E88899]' : 'bg-ink-input text-muted',
-                )}
-              >
-                <Icon size={18} />
-              </span>
-              <span className={cn('text-[10px] font-medium', b.active ? 'text-[#E88899]' : 'text-faint')}>
-                {b.label}
-              </span>
-            </button>
-          );
-        })}
-      </div>
 
       {/* Hidden file inputs */}
       <input
