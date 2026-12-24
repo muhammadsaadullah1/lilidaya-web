@@ -74,9 +74,6 @@ export default function WelcomePage() {
 
         {/* Hero */}
         <section className="mx-auto mt-16 max-w-3xl text-center sm:mt-24">
-          <p className="mb-6 animate-fadeUp font-serif text-sm italic tracking-[0.18em] text-faint sm:text-base">
-            今日の物語を、明日の宝物に。
-          </p>
           <h1 className="animate-fadeUp font-serif text-[42px] italic leading-[1.12] text-cream sm:text-6xl md:text-7xl">
             Every moment
             <br />
