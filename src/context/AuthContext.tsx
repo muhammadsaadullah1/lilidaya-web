@@ -75,6 +75,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [user]);
 
+  // Best-effort sync of the EULA acceptance timestamp recorded before sign-in
+  // (email OTP or Google OAuth) onto the user's profile.
+  useEffect(() => {
+    if (!user) return;
+    try {
+      const acceptedAt = localStorage.getItem('lilidaya_eula_accepted_at');
+      if (!acceptedAt) return;
+      const syncedKey = `lilidaya_eula_synced_${user.id}`;
+      if (localStorage.getItem(syncedKey) === acceptedAt) return;
+      supabase
+        .from('profiles')
+        .update({ eula_accepted_at: acceptedAt })
+        .eq('id', user.id)
+        .then(({ error }) => {
+          if (!error) localStorage.setItem(syncedKey, acceptedAt);
+        });
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [user]);
+
   const completePaywall = useCallback(async () => {
     if (!user) return;
     const { error } = await supabase.from('profiles').update({ onboarding_completed: true }).eq('id', user.id);
